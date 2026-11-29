@@ -1,0 +1,723 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>UNO Dice Roller</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Outfit:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one full-height phone app. Setup screen slides into a game screen: logo + toggles on top, big 3D dice stage, result block, auto-roll control, player row, history, footer actions. Single committed dark "arcade table" look; the dice colour drives the glow. */
+@property --c1 { syntax: '<color>'; inherits: true; initial-value: #5b6b93; }
+@property --c2 { syntax: '<color>'; inherits: true; initial-value: #2c3658; }
+@property --pip { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
+:root {
+  color-scheme: dark;
+  --bg: #070b1a;
+  --bg2: #0e1530;
+  --ink: #eef2ff;
+  --mute: #8f9bc0;
+  --line: rgba(255,255,255,.10);
+  --panel: rgba(255,255,255,.055);
+  --neon1: #7c5cff;
+  --neon2: #19d3ff;
+  --bad: #ff3b57;
+  --font-display: 'Bungee', Impact, 'Arial Black', sans-serif;
+  --font-body: 'Outfit', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+html { box-sizing: border-box; height: 100%; }
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0; height: 100%;
+  padding-block: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none; -webkit-user-select: none;
+}
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px);
+  background: var(--bg); z-index: 10;
+}
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--neon2); outline-offset: 2px; }
+
+#app {
+  position: relative; height: 100%; max-width: 520px; margin: 0 auto;
+  transition: --c1 .7s ease, --c2 .7s ease, --pip .7s ease;
+  --c1: #5b6b93; --c2: #2c3658; --pip: #fff;
+}
+#app::before {
+  content: ""; position: absolute; left: 50%; top: 18%; width: 150%; aspect-ratio: 1; translate: -50% -30%;
+  background: radial-gradient(circle, var(--c1) 0%, transparent 62%);
+  opacity: .30; pointer-events: none; filter: blur(10px);
+}
+#app::after {
+  content: ""; position: absolute; inset: -40px -16px; pointer-events: none;
+  background: linear-gradient(180deg, transparent 55%, rgba(124,92,255,.12));
+}
+
+.screen {
+  position: absolute; inset: 0; z-index: 1;
+  overflow-y: auto; overflow-x: hidden;
+  display: flex; flex-direction: column; gap: 10px;
+  padding-block: 12px 14px;
+  transition: opacity .35s ease, transform .35s ease, visibility .35s;
+  scrollbar-width: none;
+}
+.screen::-webkit-scrollbar { display: none; }
+.screen.off { opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(18px) scale(.98); }
+#setup.off { transform: translateY(-18px) scale(.98); }
+
+/* ---------- Logo ---------- */
+.logo { font-family: var(--font-display); line-height: .95; letter-spacing: .02em; display: flex; align-items: center; gap: 9px; }
+.logo b {
+  font-weight: 400; font-size: 21px;
+  background: linear-gradient(95deg, #ff5468, #ffd21f 38%, #1fd16b 62%, #2f7bff 82%, #a24bff);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.logo small { display: block; font-family: var(--font-body); font-weight: 600; font-size: 11px; letter-spacing: .32em; color: var(--mute); margin-top: 3px; }
+.logo svg { flex: none; }
+
+/* ---------- Setup ---------- */
+.setup-head { padding-top: 6px; }
+.setup-head h1 { font-family: var(--font-display); font-weight: 400; font-size: clamp(30px, 9vw, 40px); line-height: 1; margin: 18px 0 8px; letter-spacing: .01em; text-wrap: balance; }
+.setup-head p { margin: 0; color: var(--mute); max-width: 36ch; line-height: 1.45; }
+.label { font-size: 12px; font-weight: 700; letter-spacing: .14em; color: var(--mute); text-transform: uppercase; margin: 10px 0 2px; }
+.count { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.count button {
+  height: 58px; border-radius: 16px; background: var(--panel); border: 1.5px solid var(--line);
+  font-family: var(--font-display); font-size: 24px; transition: transform .12s, background .2s, border-color .2s, box-shadow .2s;
+}
+.count button:active { transform: scale(.92); }
+.count button[aria-checked="true"] {
+  background: linear-gradient(160deg, var(--neon1), #4b32d6); border-color: transparent;
+  box-shadow: 0 8px 26px -6px rgba(124,92,255,.8), inset 0 1px 0 rgba(255,255,255,.35);
+}
+.count-note { font-size: 13px; color: var(--mute); margin: 0; }
+#nameForm { display: flex; flex-direction: column; gap: 10px; flex: 1; }
+.names { display: flex; flex-direction: column; gap: 8px; }
+.field { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1.5px solid var(--line); border-radius: 16px; padding: 6px 8px 6px 6px; animation: fieldIn .35s cubic-bezier(.2,.8,.3,1) both; }
+.field:focus-within { border-color: var(--neon2); box-shadow: 0 0 0 4px rgba(25,211,255,.14); }
+.field .badge { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-family: var(--font-display); font-size: 18px; background: linear-gradient(160deg, #26325e, #151d3d); border: 1px solid var(--line); flex: none; }
+.field input { flex: 1; min-width: 0; height: 40px; background: transparent; border: 0; color: var(--ink); font: 600 17px var(--font-body); outline: none; user-select: text; -webkit-user-select: text; }
+.field input::placeholder { color: #5f6b92; font-weight: 500; }
+@keyframes fieldIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.legend { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 2px; }
+.legend div { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: var(--mute); font-weight: 600; }
+.legend i { width: 100%; max-width: 44px; aspect-ratio: 1; border-radius: 12px; display: grid; place-items: center; font-style: normal; font-family: var(--font-display); font-size: 17px; color: #fff; box-shadow: inset 0 -5px 8px rgba(0,0,0,.25), inset 0 3px 6px rgba(255,255,255,.25); }
+.rule { font-size: 13px; color: var(--mute); line-height: 1.45; margin: 4px 0 0; }
+.rule b { color: var(--ink); font-weight: 600; }
+.cta {
+  height: 62px; border-radius: 20px; width: 100%;
+  font-family: var(--font-display); font-size: 21px; letter-spacing: .04em;
+  background: linear-gradient(135deg, #ff4f7b, #ff8a1f 55%, #ffd21f);
+  color: #2a1200; box-shadow: 0 14px 34px -10px rgba(255,120,60,.75), inset 0 2px 0 rgba(255,255,255,.5), inset 0 -5px 0 rgba(0,0,0,.14);
+  transition: transform .12s, filter .2s; margin-top: auto;
+}
+.cta:active { transform: translateY(3px) scale(.985); filter: brightness(.95); }
+
+/* ---------- Game: top bar ---------- */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.toggles { display: flex; gap: 8px; }
+.tg {
+  height: 42px; min-width: 42px; padding: 0 12px; border-radius: 14px; display: flex; align-items: center; gap: 7px;
+  background: var(--panel); border: 1.5px solid var(--line); font-weight: 700; font-size: 12px; letter-spacing: .06em;
+  transition: transform .12s, background .2s, border-color .2s, color .2s;
+}
+.tg:active { transform: scale(.92); }
+.tg svg { flex: none; }
+.tg .st { color: var(--mute); }
+.tg[aria-pressed="true"] { border-color: rgba(25,211,255,.55); background: rgba(25,211,255,.12); }
+.tg[aria-pressed="true"] .st { color: var(--neon2); }
+
+/* ---------- Dice stage ---------- */
+.stage { position: relative; --s: clamp(104px, min(34vw, 21dvh), 168px); height: calc(var(--s) + 70px); perspective: 820px; display: grid; place-items: center; flex: none; }
+.lift { position: relative; width: var(--s); height: var(--s); transform-style: preserve-3d; will-change: transform; margin-top: -14px; }
+.cube { position: absolute; inset: 0; transform-style: preserve-3d; will-change: transform; }
+.face {
+  position: absolute; inset: 0; border-radius: calc(var(--s) * .21);
+  background: linear-gradient(145deg, var(--c1), var(--c2));
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,.16), inset 0 -12px 22px rgba(0,0,0,.30), inset 0 12px 20px rgba(255,255,255,.24);
+  backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 8%; place-items: center;
+}
+.f1 { transform: translateZ(calc(var(--s) / 2)); }
+.f6 { transform: rotateY(180deg) translateZ(calc(var(--s) / 2)); }
+.f3 { transform: rotateY(90deg) translateZ(calc(var(--s) / 2)); }
+.f4 { transform: rotateY(-90deg) translateZ(calc(var(--s) / 2)); }
+.f2 { transform: rotateX(90deg) translateZ(calc(var(--s) / 2)); }
+.f5 { transform: rotateX(-90deg) translateZ(calc(var(--s) / 2)); }
+.core { position: absolute; inset: 9%; border-radius: 20%; background: var(--c2); }
+.core.b { transform: rotateY(90deg); }
+.core.c { transform: rotateX(90deg); }
+.face > span { display: grid; place-items: center; width: 100%; height: 100%; }
+.pip { display: block; width: 74%; aspect-ratio: 1; border-radius: 50%; background: var(--pip); box-shadow: inset 0 -3px 5px rgba(0,0,0,.28), 0 0 0 2px rgba(0,0,0,.22), 0 1px 0 rgba(255,255,255,.25); }
+.pip.big { width: 74%; transform: scale(1.7); }
+.shadow { position: absolute; left: 50%; bottom: 12px; width: calc(var(--s) * .95); height: 24px; translate: -50% 0; border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,.65), transparent); filter: blur(5px); }
+.glowpad { position: absolute; left: 50%; bottom: 14px; width: calc(var(--s) * 1.25); height: 22px; translate: -50% 0; border-radius: 50%; background: radial-gradient(closest-side, var(--c1), transparent); opacity: .5; filter: blur(8px); }
+.hint { text-align: center; font-weight: 700; font-size: 13px; letter-spacing: .22em; color: var(--mute); margin-top: -6px; height: 18px; }
+.hint.pulse { animation: hint 1.6s ease-in-out infinite; color: var(--ink); }
+@keyframes hint { 50% { opacity: .45; } }
+
+/* ---------- Result ---------- */
+.result { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.rrow { display: flex; gap: 8px; width: 100%; }
+.rbox { flex: 1; min-width: 0; background: var(--panel); border: 1.5px solid var(--line); border-radius: 16px; padding: 8px 6px 7px; font-weight: 700; font-size: 11px; letter-spacing: .13em; color: var(--mute); }
+.rbox b { display: block; font-family: var(--font-display); font-weight: 400; font-size: 36px; line-height: 1.05; letter-spacing: 0; color: var(--c1); text-shadow: 0 0 22px color-mix(in srgb, var(--c1) 70%, transparent); transition: color .7s; margin-top: 2px; }
+.rbox.target { border-color: color-mix(in srgb, var(--c1) 55%, transparent); }
+.rbox.target b { color: var(--ink); }
+.instr { font-weight: 700; font-size: 13px; letter-spacing: .05em; line-height: 1.35; margin: 4px 0 0; text-wrap: balance; }
+.ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
+.ways span { font-size: 12px; font-weight: 600; color: var(--mute); background: rgba(255,255,255,.05); border: 1px solid var(--line); border-radius: 8px; padding: 2px 7px; font-variant-numeric: tabular-nums; }
+.turn {
+  width: 100%; margin-top: 4px; border-radius: 16px; padding: 10px 12px; min-height: 46px; display: grid; place-items: center;
+  font-family: var(--font-display); font-size: clamp(16px, 5.2vw, 21px); letter-spacing: .03em; line-height: 1.1;
+  border: 1.5px dashed var(--line); color: var(--mute);
+  transition: background .35s, border-color .35s, color .35s, box-shadow .35s;
+  overflow-wrap: anywhere;
+}
+.turn.hit { border: 1.5px solid var(--c1); border-style: solid; color: #fff; background: linear-gradient(135deg, color-mix(in srgb, var(--c1) 55%, #0a0f20), color-mix(in srgb, var(--c2) 70%, #0a0f20)); box-shadow: 0 0 28px -4px var(--c1); }
+.turn.miss { border-style: solid; border-color: rgba(255,59,87,.5); color: #ff8294; background: rgba(255,59,87,.09); }
+
+/* ---------- Auto roll ---------- */
+.auto { display: flex; flex-direction: column; gap: 9px; background: var(--panel); border: 1.5px solid var(--line); border-radius: 22px; padding: 10px; }
+.autorow { display: flex; align-items: center; gap: 10px; }
+.ring { position: relative; width: 62px; height: 62px; flex: none; }
+.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 6; }
+.ring .trk { stroke: rgba(255,255,255,.10); }
+.ring .bar { stroke: var(--c1); stroke-linecap: round; stroke-dasharray: 169.65; stroke-dashoffset: 169.65; filter: drop-shadow(0 0 5px var(--c1)); }
+.ring span { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-display); font-size: 22px; }
+.ring span.sm { font-size: 11px; letter-spacing: .05em; font-family: var(--font-body); font-weight: 700; color: var(--mute); }
+.abtn {
+  flex: 1; height: 62px; border-radius: 20px; display: flex; align-items: center; justify-content: center; gap: 10px;
+  font-family: var(--font-display); font-size: 21px; letter-spacing: .05em;
+  background: linear-gradient(135deg, var(--neon1), #3d7bff 60%, var(--neon2)); color: #fff;
+  box-shadow: 0 12px 30px -10px rgba(80,120,255,.8), inset 0 2px 0 rgba(255,255,255,.4), inset 0 -5px 0 rgba(0,0,0,.18);
+  transition: transform .12s, filter .2s;
+}
+.abtn:active { transform: translateY(3px) scale(.985); }
+.abtn.stop { background: linear-gradient(135deg, #ff3b57, #ff6a3d); box-shadow: 0 12px 30px -8px rgba(255,59,87,.8), inset 0 2px 0 rgba(255,255,255,.4), inset 0 -5px 0 rgba(0,0,0,.2); animation: stopPulse 1.2s ease-in-out infinite; }
+@keyframes stopPulse { 50% { box-shadow: 0 12px 40px -2px rgba(255,59,87,.95), inset 0 2px 0 rgba(255,255,255,.4), inset 0 -5px 0 rgba(0,0,0,.2); } }
+.timers { display: flex; align-items: center; gap: 8px; }
+.timers .tl { font-size: 11px; font-weight: 700; letter-spacing: .12em; color: var(--mute); text-transform: uppercase; flex: none; line-height: 1.2; }
+.seg { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.seg button { height: 40px; border-radius: 12px; font-weight: 700; font-size: 15px; background: rgba(255,255,255,.06); border: 1.5px solid transparent; transition: transform .12s, background .2s, color .2s; font-variant-numeric: tabular-nums; }
+.seg button:active { transform: scale(.9); }
+.seg button[aria-checked="true"] { background: #fff; color: #0a0f20; }
+
+/* ---------- Players ---------- */
+.players { display: grid; gap: 7px; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); }
+.pc { position: relative; background: var(--panel); border: 1.5px solid var(--line); border-radius: 16px; padding: 8px 4px 9px; text-align: center; min-width: 0; transition: transform .35s cubic-bezier(.2,.9,.3,1.3), border-color .3s, box-shadow .3s, background .3s; }
+.pc .pn { width: 26px; height: 26px; border-radius: 9px; margin: 0 auto 5px; display: grid; place-items: center; font-family: var(--font-display); font-size: 14px; background: linear-gradient(160deg, #26325e, #151d3d); border: 1px solid var(--line); }
+.pc .nm { display: block; font-weight: 700; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+.pc.active { transform: translateY(-5px) scale(1.04); border-color: var(--c1); background: linear-gradient(180deg, color-mix(in srgb, var(--c1) 38%, #0a0f20), color-mix(in srgb, var(--c2) 40%, #0a0f20)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--c1) 40%, transparent), 0 10px 28px -4px var(--c1); animation: glowPulse 1.1s ease-in-out infinite; z-index: 2; }
+.pc.active .pn { background: var(--c1); color: #fff; border-color: transparent; }
+@keyframes glowPulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--c1) 30%, transparent), 0 10px 40px 2px var(--c1); } }
+
+/* ---------- History ---------- */
+.hist h2 { margin: 0 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .14em; color: var(--mute); text-transform: uppercase; }
+.hist ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.hist li { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 13px; padding: 6px 10px 6px 6px; animation: fieldIn .35s cubic-bezier(.2,.8,.3,1) both; }
+.hist li.empty { color: var(--mute); justify-content: center; padding: 11px; font-size: 13px; animation: none; }
+.hdie { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex: none; font-family: var(--font-display); font-size: 16px; color: #fff; box-shadow: inset 0 -4px 6px rgba(0,0,0,.25), inset 0 3px 5px rgba(255,255,255,.28); }
+.hmeta { font-size: 12px; font-weight: 700; letter-spacing: .06em; color: var(--mute); flex: none; }
+.hmeta b { color: var(--ink); font-weight: 700; }
+.hwho { margin-left: auto; font-weight: 700; font-size: 13px; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hwho.none { color: #ff8294; font-size: 11px; letter-spacing: .05em; }
+.foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sec { height: 48px; border-radius: 15px; background: var(--panel); border: 1.5px solid var(--line); font-weight: 700; font-size: 13px; letter-spacing: .08em; transition: transform .12s, background .2s; display: flex; align-items: center; justify-content: center; gap: 7px; }
+.sec:active { transform: scale(.95); background: rgba(255,255,255,.12); }
+
+@media (max-height: 640px) { .instr { font-size: 12px; } .rbox b { font-size: 30px; } }
+@media (prefers-reduced-motion: reduce) { .screen, .pc, .field, .hist li { transition: none; animation: none; } }
+</style>
+
+<div id="app">
+  <!-- ================= SETUP ================= -->
+  <section id="setup" class="screen" aria-label="Game setup">
+    <div class="logo">
+      <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect x="3" y="3" width="28" height="28" rx="8" fill="#ff3b57"/><circle cx="11" cy="11" r="2.6" fill="#fff"/><circle cx="17" cy="17" r="2.6" fill="#fff"/><circle cx="23" cy="23" r="2.6" fill="#fff"/></svg>
+      <div><b>UNO DICE</b><small>ROLLER</small></div>
+    </div>
+    <div class="setup-head">
+      <h1>Who's playing?</h1>
+      <p>Pick the number of players, enter names, then roll for a target sum of UNO number cards.</p>
+    </div>
+    <div class="label" id="cntLabel">Players</div>
+    <div class="count" id="count" role="radiogroup" aria-labelledby="cntLabel"></div>
+    <form id="nameForm" autocomplete="off">
+      <div class="names" id="names"></div>
+      <div class="label">Dice colours</div>
+      <div class="legend" id="legend"></div>
+      <p class="rule"><b>Cards 1 to 6 only.</b> The dice number is the total value of the cards played. Players take turns in order.</p>
+      <button type="submit" class="cta" id="startBtn">START GAME</button>
+    </form>
+  </section>
+
+  <!-- ================= GAME ================= -->
+  <section id="game" class="screen off" aria-label="Game" inert>
+    <div class="top">
+      <div class="logo">
+        <svg width="30" height="30" viewBox="0 0 34 34" aria-hidden="true"><rect x="3" y="3" width="28" height="28" rx="8" fill="#ff3b57"/><circle cx="11" cy="11" r="2.6" fill="#fff"/><circle cx="17" cy="17" r="2.6" fill="#fff"/><circle cx="23" cy="23" r="2.6" fill="#fff"/></svg>
+        <div><b>UNO DICE</b><small>ROLLER</small></div>
+      </div>
+      <div class="toggles">
+        <button class="tg" id="sndBtn" aria-pressed="true" aria-label="Sound">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path id="sndWave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+          <span class="st" id="sndTxt">ON</span>
+        </button>
+        <button class="tg" id="vibBtn" aria-pressed="true" aria-label="Vibration">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M4 8v8M20 8v8"/></svg>
+          <span class="st" id="vibTxt">ON</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="stage" id="stage">
+      <div class="glowpad"></div>
+      <div class="shadow" id="shadow"></div>
+      <div class="lift" id="lift"><div class="cube" id="cube"></div></div>
+    </div>
+    <div class="hint pulse" id="hint">TAP ANYWHERE TO ROLL</div>
+
+    <div class="result" aria-live="polite">
+      <div class="rrow">
+        <div class="rbox">DICE RESULT: <b id="rv">–</b></div>
+        <div class="rbox target">TARGET SUM: <b id="tv">–</b></div>
+      </div>
+      <p class="instr" id="instr">ROLL THE DICE TO GET YOUR TARGET SUM.</p>
+      <div class="ways" id="ways"></div>
+      <div class="turn" id="turn">WAITING FOR THE FIRST ROLL</div>
+    </div>
+
+    <div class="auto" data-notap>
+      <div class="autorow">
+        <div class="ring" aria-hidden="true">
+          <svg viewBox="0 0 64 64"><circle class="trk" cx="32" cy="32" r="27"/><circle class="bar" id="bar" cx="32" cy="32" r="27"/></svg>
+          <span id="ringTxt">3s</span>
+        </div>
+        <button class="abtn" id="autoBtn" type="button">
+          <svg id="autoIco" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          <span id="autoTxt">AUTO ROLL</span>
+        </button>
+      </div>
+      <div class="timers">
+        <span class="tl" id="tlabel">Roll<br>every</span>
+        <div class="seg" id="seg" role="radiogroup" aria-labelledby="tlabel"></div>
+      </div>
+    </div>
+
+    <div class="players" id="players"></div>
+
+    <div class="hist">
+      <h2>Last 5 rolls</h2>
+      <ol id="hist"></ol>
+    </div>
+
+    <div class="foot">
+      <button class="sec" id="resetBtn" type="button">RESET GAME</button>
+      <button class="sec" id="changeBtn" type="button">CHANGE PLAYERS</button>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* All state lives in memory only. Nothing is written to any storage. */
+const COLORS = {
+  1: { name: 'RED',    c1: '#ff5468', c2: '#c8102e', pip: '#ffffff' },
+  2: { name: 'BLUE',   c1: '#4d8dff', c2: '#1b4fd8', pip: '#ffffff' },
+  3: { name: 'GREEN',  c1: '#2fe07f', c2: '#0b8f45', pip: '#ffffff' },
+  4: { name: 'YELLOW', c1: '#ffe24a', c2: '#f0b400', pip: '#2b1d00' },
+  5: { name: 'PURPLE', c1: '#b66bff', c2: '#6a22d6', pip: '#ffffff' },
+  6: { name: 'ORANGE', c1: '#ff9a3c', c2: '#f05a00', pip: '#2b1200' }
+};
+const BASE = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] }; // [rx, ry] that bring face n to the front
+const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+const ROLL_MS = 1350;
+const RING = 169.65;
+
+const state = {
+  screen: 'setup', count: 3, names: ['', '', '', '', ''], players: [],
+  timer: 3, sound: true, vib: true,
+  auto: false, rolling: false, last: null, history: [],
+  seq: 0, rx: 0, ry: 0, rollId: 0, raf: 0, timeouts: [], anims: []
+};
+
+const $ = id => document.getElementById(id);
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+
+/* ---------- Fair random integer 1..k (rejection sampling) ---------- */
+function randInt(k) {
+  const c = window.crypto || window.msCrypto;
+  if (c && c.getRandomValues) {
+    const buf = new Uint32Array(1);
+    const limit = Math.floor(4294967296 / k) * k;
+    do { c.getRandomValues(buf); } while (buf[0] >= limit);
+    return (buf[0] % k) + 1;
+  }
+  return Math.floor(Math.random() * k) + 1;
+}
+
+/* ---------- Audio (synthesised, created on first touch) ---------- */
+let ctx = null, master = null, noise = null;
+function unlockAudio() {
+  try {
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = state.sound ? 1 : 0;
+      master.connect(ctx.destination);
+      noise = ctx.createBuffer(1, ctx.sampleRate * 0.2, ctx.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  } catch (e) { ctx = null; }
+}
+['pointerdown', 'touchstart', 'keydown', 'click'].forEach(ev => document.addEventListener(ev, unlockAudio, { capture: true, passive: true }));
+
+function tone(freq, at, dur, type, vol, endFreq) {
+  const t = ctx.currentTime + at;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type || 'sine';
+  o.frequency.setValueAtTime(freq, t);
+  if (endFreq) o.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(master);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+function tick(at, vol, freq) {
+  const t = ctx.currentTime + at;
+  const s = ctx.createBufferSource(); s.buffer = noise;
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.4;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+  s.connect(f); f.connect(g); g.connect(master);
+  s.start(t, Math.random() * 0.1, 0.06);
+}
+const sfx = {
+  roll() {
+    if (!ctx || !state.sound) return;
+    for (let i = 0; i < 15; i++) tick(i * 0.062 + Math.random() * 0.02, 0.5 * (1 - i / 19), 900 + Math.random() * 2200);
+    [0.486, 0.837, 1.08].forEach((t, i) => { tone(150, t, 0.1, 'sine', 0.35 - i * 0.1, 55); tick(t, 0.4 - i * 0.1, 1400); });
+  },
+  stop() { if (!ctx || !state.sound) return; tone(170, 0, 0.16, 'sine', 0.5, 50); tick(0, 0.5, 1100); },
+  result() { if (!ctx || !state.sound) return; tone(660, 0.05, 0.22, 'sine', 0.28); tone(990, 0.15, 0.36, 'sine', 0.26); },
+  autoStart() { if (!ctx || !state.sound) return; [440, 660, 880].forEach((f, i) => tone(f, i * 0.08, 0.16, 'triangle', 0.26)); },
+  autoStop() { if (!ctx || !state.sound) return; [660, 440, 300].forEach((f, i) => tone(f, i * 0.09, 0.2, 'triangle', 0.26)); }
+};
+function vibrate(p) { try { if (state.vib && navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
+
+/* ---------- Dice construction ---------- */
+const cube = $('cube'), lift = $('lift'), shadow = $('shadow');
+(function buildDice() {
+  for (let n = 1; n <= 6; n++) {
+    const f = el('div', 'face f' + n);
+    const cells = Array.from({ length: 9 }, () => el('span'));
+    cells.forEach(c => f.appendChild(c));
+    PIPS[n].forEach(i => cells[i].appendChild(el('i', n === 1 ? 'pip big' : 'pip')));
+    cube.appendChild(f);
+  }
+  cube.appendChild(el('div', 'core a')); cube.appendChild(el('div', 'core b')); cube.appendChild(el('div', 'core c'));
+})();
+const tf = (rx, ry, rz) => `rotateX(${rx}deg) rotateY(${ry}deg) rotateZ(${rz}deg)`;
+cube.style.transform = tf(0, 0, 0);
+
+function setColor(n) {
+  const app = $('app');
+  if (!n) { app.style.removeProperty('--c1'); app.style.removeProperty('--c2'); app.style.removeProperty('--pip'); return; }
+  const c = COLORS[n];
+  app.style.setProperty('--c1', c.c1); app.style.setProperty('--c2', c.c2); app.style.setProperty('--pip', c.pip);
+}
+
+/* ---------- Setup screen ---------- */
+function renderCount() {
+  const box = $('count'); box.textContent = '';
+  for (let n = 1; n <= 5; n++) {
+    const b = el('button', null, String(n));
+    b.type = 'button'; b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(n === state.count));
+    b.setAttribute('aria-label', n + (n === 1 ? ' player' : ' players'));
+    b.addEventListener('click', () => { state.count = n; renderCount(); renderNames(); });
+    box.appendChild(b);
+  }
+}
+function renderNames() {
+  const box = $('names'); box.textContent = '';
+  for (let i = 0; i < state.count; i++) {
+    const row = el('label', 'field');
+    row.style.animationDelay = (i * 40) + 'ms';
+    row.appendChild(el('span', 'badge', String(i + 1)));
+    const inp = document.createElement('input');
+    inp.type = 'text'; inp.id = 'pname' + i; inp.maxLength = 14;
+    inp.placeholder = 'Player ' + (i + 1); inp.value = state.names[i];
+    inp.setAttribute('aria-label', 'Player ' + (i + 1) + ' name');
+    inp.autocomplete = 'off'; inp.autocapitalize = 'words'; inp.spellcheck = false;
+    inp.addEventListener('input', () => { state.names[i] = inp.value; });
+    row.appendChild(inp);
+    box.appendChild(row);
+  }
+}
+(function legend() {
+  const box = $('legend');
+  for (let n = 1; n <= 6; n++) {
+    const d = el('div'); const i = el('i', null, String(n));
+    i.style.background = `linear-gradient(145deg, ${COLORS[n].c1}, ${COLORS[n].c2})`;
+    if (COLORS[n].pip !== '#ffffff') i.style.color = COLORS[n].pip;
+    d.appendChild(i); d.appendChild(el('span', null, COLORS[n].name[0] + COLORS[n].name.slice(1).toLowerCase()));
+    box.appendChild(d);
+  }
+})();
+
+/* ---------- Screens ---------- */
+function showScreen(name) {
+  state.screen = name;
+  const setup = $('setup'), game = $('game');
+  setup.classList.toggle('off', name !== 'setup'); game.classList.toggle('off', name !== 'game');
+  if (name === 'setup') { setup.removeAttribute('inert'); game.setAttribute('inert', ''); setup.scrollTop = 0; }
+  else { game.removeAttribute('inert'); setup.setAttribute('inert', ''); game.scrollTop = 0; }
+}
+
+/* ---------- Game rendering ---------- */
+function ways(n) {
+  const out = [];
+  (function rec(rem, max, cur) {
+    if (rem === 0) { out.push(cur.join(' + ')); return; }
+    for (let p = Math.min(rem, max); p >= 1; p--) rec(rem - p, p, cur.concat(p));
+  })(n, 6, []);
+  return out;
+}
+function renderPlayers(activeIdx) {
+  const box = $('players'); box.textContent = '';
+  box.style.setProperty('--n', state.players.length);
+  state.players.forEach((name, i) => {
+    const c = el('div', 'pc' + (i === activeIdx ? ' active' : ''));
+    c.dataset.idx = i;
+    c.appendChild(el('span', 'pn', String(i + 1)));
+    const nm = el('span', 'nm', name); nm.title = name;
+    c.appendChild(nm);
+    box.appendChild(c);
+  });
+}
+function renderHistory() {
+  const ol = $('hist'); ol.textContent = '';
+  if (!state.history.length) { ol.appendChild(el('li', 'empty', 'No rolls yet. Tap anywhere to start.')); return; }
+  state.history.forEach((h, idx) => {
+    const li = el('li');
+    if (idx > 0) li.style.animation = 'none';
+    const d = el('span', 'hdie', String(h.n));
+    d.style.background = `linear-gradient(145deg, ${COLORS[h.n].c1}, ${COLORS[h.n].c2})`;
+    if (COLORS[h.n].pip !== '#ffffff') d.style.color = COLORS[h.n].pip;
+    d.title = COLORS[h.n].name;
+    li.appendChild(d);
+    const m = el('span', 'hmeta'); m.appendChild(document.createTextNode('TARGET ')); m.appendChild(el('b', null, String(h.n)));
+    li.appendChild(m);
+    li.appendChild(el('span', 'hwho' + (h.player ? '' : ' none'), h.player || 'NO MATCHING PLAYER'));
+    ol.appendChild(li);
+  });
+}
+function pop(node, from) {
+  try { node.animate([{ transform: `scale(${from})`, opacity: 0.2 }, { transform: 'scale(1.12)', opacity: 1, offset: 0.6 }, { transform: 'scale(1)', opacity: 1 }], { duration: 480, easing: 'cubic-bezier(.2,.9,.3,1.2)' }); } catch (e) {}
+}
+function renderResult(n, playerName) {
+  const rv = $('rv'), tv = $('tv'), turn = $('turn'), instr = $('instr'), w = $('ways');
+  w.textContent = '';
+  if (!n) {
+    rv.textContent = '–'; tv.textContent = '–';
+    instr.textContent = 'ROLL THE DICE TO GET YOUR TARGET SUM.';
+    turn.className = 'turn'; turn.textContent = 'WAITING FOR THE FIRST ROLL';
+    return;
+  }
+  rv.textContent = n; tv.textContent = n;
+  instr.textContent = `PLAY UNO NUMBER CARDS WITH A TOTAL VALUE OF ${n}.`;
+  ways(n).forEach(s => w.appendChild(el('span', null, s)));
+  if (playerName) { turn.className = 'turn hit'; turn.textContent = `${playerName.toUpperCase()}'S TURN!`; }
+  else { turn.className = 'turn miss'; turn.textContent = 'NO MATCHING PLAYER'; }
+  pop(rv, 0.4); pop(tv, 0.4); pop(turn, 0.8);
+}
+function setHint() {
+  const h = $('hint');
+  if (state.auto) { h.textContent = 'AUTO ROLL ON · PRESS STOP TO TAKE OVER'; h.className = 'hint'; }
+  else if (state.rolling) { h.textContent = 'ROLLING…'; h.className = 'hint'; }
+  else { h.textContent = 'TAP ANYWHERE TO ROLL'; h.className = 'hint pulse'; }
+}
+function setAutoUI() {
+  const b = $('autoBtn');
+  b.classList.toggle('stop', state.auto);
+  $('autoTxt').textContent = state.auto ? 'STOP' : 'AUTO ROLL';
+  $('autoIco').innerHTML = state.auto ? '<rect x="6" y="6" width="12" height="12" rx="2.5"/>' : '<path d="M8 5v14l11-7z"/>';
+  b.setAttribute('aria-label', state.auto ? 'Stop auto roll' : 'Start auto roll');
+  setHint(); if (!state.auto) ring(null);
+}
+function ring(info) { // info = null (idle), {rolling:true}, or {left, frac}
+  const bar = $('bar'), txt = $('ringTxt');
+  if (!info) { bar.style.strokeDashoffset = RING; txt.className = ''; txt.textContent = state.timer + 's'; return; }
+  if (info.rolling) { bar.style.strokeDashoffset = 0; txt.className = 'sm'; txt.textContent = 'ROLL'; return; }
+  bar.style.strokeDashoffset = RING * (1 - info.frac); txt.className = ''; txt.textContent = String(Math.ceil(info.left / 1000));
+}
+function renderSeg() {
+  const box = $('seg'); box.textContent = '';
+  for (let s = 1; s <= 5; s++) {
+    const b = el('button', null, s + 's'); b.type = 'button';
+    b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(s === state.timer));
+    b.setAttribute('aria-label', s + (s === 1 ? ' second' : ' seconds'));
+    b.addEventListener('click', () => {
+      state.timer = s; renderSeg();
+      if (state.auto && !state.rolling) startCountdown(); else if (!state.auto) ring(null);
+    });
+    box.appendChild(b);
+  }
+}
+function renderToggles() {
+  $('sndBtn').setAttribute('aria-pressed', String(state.sound)); $('sndTxt').textContent = state.sound ? 'ON' : 'OFF';
+  $('sndWave').style.display = state.sound ? '' : 'none';
+  $('vibBtn').setAttribute('aria-pressed', String(state.vib)); $('vibTxt').textContent = state.vib ? 'ON' : 'OFF';
+}
+
+/* ---------- Rolling ---------- */
+function clearAnims() {
+  state.anims.forEach(a => { try { a.cancel(); } catch (e) {} }); state.anims = [];
+}
+function roll(src) {
+  if (state.screen !== 'game' || state.rolling) return;
+  if (src === 'tap' && state.auto) return;
+  cancelCountdown();
+  state.rolling = true; const id = ++state.rollId;
+  const cnt = Math.max(1, Math.min(6, state.players.length));
+  const n = randInt(6);                 // random dice result, always the full 1..6
+  const turnIdx = state.seq % cnt;      // players take turns strictly in order
+  state.seq++;
+  const [bx, by] = BASE[n];
+  const rx = bx + 360 * (Math.ceil((state.rx + 540 - bx) / 360) + randInt(2) - 1);
+  const ry = by + 360 * (Math.ceil((state.ry + 720 - by) / 360) + randInt(2) - 1);
+  const sx = state.rx, sy = state.ry;
+  setHint(); if (state.auto) ring({ rolling: true });
+  sfx.roll(); vibrate(12);
+
+  clearAnims();
+  const spin = cube.animate([
+    { transform: tf(sx, sy, 0) },
+    { transform: tf(sx + (rx - sx) * 0.55, sy + (ry - sy) * 0.55, 24), offset: 0.5 },
+    { transform: tf(rx + 7, ry - 6, -4), offset: 0.88 },
+    { transform: tf(rx, ry, 0) }
+  ], { duration: ROLL_MS, easing: 'cubic-bezier(.2,.6,.3,1)', fill: 'forwards' });
+  const up = 'cubic-bezier(.2,.7,.35,1)', down = 'cubic-bezier(.6,0,.9,.5)';
+  const peak = (o, y, s) => ({ offset: o, transform: `translateY(${y}px) scale(${s})`, easing: down });
+  const land = (o) => ({ offset: o, transform: 'translateY(0) scale(1)', easing: up });
+  const h = Math.round(lift.offsetHeight * 0.7);
+  const bounce = lift.animate([
+    land(0), peak(0.16, -h, 1.12), land(0.36), peak(0.5, -h * 0.42, 1.05), land(0.62),
+    peak(0.72, -h * 0.16, 1.02), land(0.8), peak(0.87, -h * 0.05, 1), land(0.93), land(1)
+  ], { duration: ROLL_MS, fill: 'forwards' });
+  const sh = shadow.animate([
+    { transform: 'scale(1)', opacity: 1, offset: 0 }, { transform: 'scale(.55)', opacity: .45, offset: 0.16 },
+    { transform: 'scale(1)', opacity: 1, offset: 0.36 }, { transform: 'scale(.78)', opacity: .7, offset: 0.5 },
+    { transform: 'scale(1)', opacity: 1, offset: 0.62 }, { transform: 'scale(.92)', opacity: .9, offset: 0.72 },
+    { transform: 'scale(1)', opacity: 1, offset: 0.8 }, { transform: 'scale(1)', opacity: 1, offset: 1 }
+  ], { duration: ROLL_MS, fill: 'forwards' });
+  state.anims = [spin, bounce, sh];
+  spin.onfinish = () => {
+    if (id !== state.rollId) return;
+    cube.style.transform = tf(rx, ry, 0);
+    state.rx = rx; state.ry = ry;
+    clearAnims();
+    finishRoll(n, turnIdx);
+  };
+}
+function finishRoll(n, idx) {
+  const name = idx >= 0 ? state.players[idx] : null;
+  state.last = n;
+  setColor(n);
+  renderResult(n, name);
+  renderPlayers(idx);
+  state.history.unshift({ n, player: name });
+  state.history = state.history.slice(0, 5);
+  renderHistory();
+  sfx.stop(); setTimeout(sfx.result, 80); vibrate(35);
+  state.rolling = false;
+  setHint();
+  if (state.auto) startCountdown();
+}
+
+/* ---------- Auto roll ---------- */
+function cancelCountdown() { if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; } }
+function startCountdown() {
+  cancelCountdown();
+  if (!state.auto || state.rolling) return;
+  const dur = state.timer * 1000, t0 = performance.now();
+  const step = now => {
+    state.raf = 0;
+    if (!state.auto || state.rolling) return;
+    const el_ = now - t0, left = Math.max(0, dur - el_);
+    ring({ left, frac: Math.min(1, el_ / dur) });
+    if (el_ >= dur) { roll('auto'); return; }
+    state.raf = requestAnimationFrame(step);
+  };
+  ring({ left: dur, frac: 0 });
+  state.raf = requestAnimationFrame(step);
+}
+function toggleAuto() {
+  if (state.screen !== 'game') return;
+  if (state.auto) {
+    state.auto = false; cancelCountdown(); setAutoUI();
+    sfx.autoStop(); vibrate([40]);
+  } else {
+    state.auto = true; setAutoUI();
+    sfx.autoStart(); vibrate([20, 40, 20]);
+    if (!state.rolling) roll('auto');
+  }
+}
+
+/* ---------- Game lifecycle ---------- */
+function stopEverything() {
+  state.auto = false; cancelCountdown();
+  state.rollId++; state.rolling = false; clearAnims();
+}
+function resetBoard() {
+  state.history = []; state.last = null; state.seq = 0;
+  state.rx = 0; state.ry = 0; cube.style.transform = tf(0, 0, 0);
+  setColor(null); renderResult(null); renderPlayers(-1); renderHistory(); setAutoUI();
+}
+function startGame() {
+  state.players = [];
+  for (let i = 0; i < state.count; i++) state.players.push(state.names[i].trim() || ('Player ' + (i + 1)));
+  stopEverything(); resetBoard(); renderSeg(); renderToggles();
+  showScreen('game');
+  try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
+}
+
+/* ---------- Wiring ---------- */
+$('nameForm').addEventListener('submit', e => { e.preventDefault(); startGame(); });
+$('autoBtn').addEventListener('click', toggleAuto);
+$('sndBtn').addEventListener('click', () => {
+  state.sound = !state.sound; if (master) master.gain.value = state.sound ? 1 : 0;
+  renderToggles(); unlockAudio(); if (state.sound) sfx.result();
+});
+$('vibBtn').addEventListener('click', () => { state.vib = !state.vib; renderToggles(); vibrate(25); });
+$('resetBtn').addEventListener('click', () => { stopEverything(); resetBoard(); });
+$('changeBtn').addEventListener('click', () => { stopEverything(); resetBoard(); renderCount(); renderNames(); showScreen('setup'); });
+
+/* Whole game area is tappable, except real controls. */
+document.addEventListener('click', e => {
+  if (state.screen !== 'game') return;
+  if (e.target.closest('button, input, a, label, [data-notap]')) return;
+  roll('tap');
+});
+
+renderCount(); renderNames(); showScreen('setup');
+})();
+</script>
+
+</body></html>
